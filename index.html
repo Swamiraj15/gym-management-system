@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gym Manager</title>
+<meta name="claude:search" content="A gym management app for owners. Track members, fees and equipment servicing, prepare fee reminders and holiday messages, and view workout and diet plans. Also a fitness club register.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0f3;--card:#fff;--ink:#17202e;--mut:#5b6575;--line:#d3d8e0;--acc:#1f4fd1;--bad:#b3261e;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121722;--card:#1b2231;--ink:#e8ecf4;--mut:#a2adc0;--line:#333d52;--acc:#8aa9ff;--bad:#ff9a92;--on:#0d1426;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121722;--card:#1b2231;--ink:#e8ecf4;--mut:#a2adc0;--line:#333d52;--acc:#8aa9ff;--bad:#ff9a92;--on:#0d1426;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,sans-serif}
+main{max-width:760px;margin:auto;padding:16px}h1{font-weight:800;font-size:2rem;margin:0 0 8px}h2{font-size:1.2rem}
+nav{display:flex;flex-wrap:wrap;gap:6px}button,.btn,input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button,.btn{cursor:pointer;font-weight:600;text-decoration:none;display:inline-block}
+.on,.pri{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}label{font-size:.85rem;color:var(--mut);display:grid}
+.row{background:var(--card);border-left:6px solid var(--line);padding:10px 12px;margin:8px 0}.due{border-left-color:var(--bad)}.due b{color:var(--bad)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}textarea{width:100%;min-height:80px}
+</style><link rel="manifest" href="manifest.json">
+</head><body><main>
+<h1>Gym Manager</h1><nav id="nav"></nav><div id="view"></div>
+<p><button onclick="backup()">Download backup</button> <label>Restore backup<input type="file" accept=".json" onchange="restore(this.files[0])"></label></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let data={members:[],gear:[]};
+try{const s=JSON.parse(localStorage.getItem('gym'));if(s&&s.members)data=s}catch(e){}
+const save=()=>{try{localStorage.setItem('gym',JSON.stringify(data))}catch(e){$('view').insertAdjacentHTML('afterbegin','<p>Could not save on this device.</p>')}};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>iso(new Date());
+function addMonths(s,n){const [y,m,d]=s.split('-').map(Number);const last=new Date(y,m+n,0).getDate();return iso(new Date(y,m-1+n,Math.min(d,last)))}
+const wa=(p,t)=>{let n=p.replace(/\D/g,'').replace(/^0/,'');if(n.length===10)n='91'+n;return 'https://wa.me/'+n+'?text='+encodeURIComponent(t)};
+const field=(id,label,type='text',extra='')=>`<label>${label}<input id="${id}" type="${type}" ${extra}></label>`;
+const pick=(id,label,opts)=>`<label>${label}<select id="${id}">${opts.map(o=>`<option>${o}</option>`).join('')}</select></label>`;
+let tab='Fees',gymName='our gym';
+const views={
+Fees(){const due=data.members.filter(m=>m.due<=today());
+return `<h2>Members and fees</h2><p>${data.members.length} members, ${due.length} with fees due</p>
+<div class="form">${field('mn','Name')}${field('mp','Mobile number','tel')}${field('mf','Monthly fee (₹)','number')}${field('md','Fee due date','date',`value="${today()}"`)}</div><p><button class="pri" onclick="addMember()">Add member</button></p>`+
+[...data.members].sort((a,b)=>a.due.localeCompare(b.due)).map(m=>`<div class="row ${m.due<=today()?'due':''}">${esc(m.name)}, ${esc(m.phone)}<br>₹${esc(m.fee)}, <b>due ${m.due}</b>${m.paid?', last paid '+m.paid:''}<div class="acts">
+<button onclick="paid(${m.id})">Mark 1 month paid</button><a class="btn" target="_blank" rel="noopener" href="${wa(m.phone,`Hi ${m.name}, your gym fee of ₹${m.fee} is due on ${m.due}. Please pay at the front desk. Thank you!`)}">Send fee reminder</a><button onclick="del('members',${m.id},this)">Delete</button></div></div>`).join('')},
+Equipment(){return `<h2>Equipment maintenance</h2><div class="form">${field('gn','Equipment')}${field('gd','Next service date','date',`value="${today()}"`)}${field('gm','Service every (months)','number','value="3" min="1"')}${field('gt','Note')}</div><p><button class="pri" onclick="addGear()">Add equipment</button></p>`+
+[...data.gear].sort((a,b)=>a.due.localeCompare(b.due)).map(g=>`<div class="row ${g.due<=today()?'due':''}">${esc(g.name)} ${esc(g.note)}<br><b>Service ${g.due}</b>${g.done?', last done '+g.done:''}<div class="acts"><button onclick="serviced(${g.id})">Mark serviced today</button><button onclick="del('gear',${g.id},this)">Delete</button></div></div>`).join('')},
+Messages(){return `<h2>Holiday and notice message</h2><textarea id="msg">Dear member, the gym will remain closed on [date] for [holiday]. We will reopen on [date].</textarea><p><button class="pri" onclick="prepare()">Prepare for all members</button></p><div id="send"></div>`},
+Workout(){return `<h2>Monday to Saturday plan</h2>${pick('lv','Level',['Beginner','Intermediate','Advanced'])}<div id="wk"></div>`},
+Diet(){return `<h2>Diet plan</h2><div class="form">${field('w','Weight (kg)','number')}${field('h','Height (cm)','number')}${field('a','Age','number')}${pick('sx','Sex',['Male','Female'])}${pick('gl','Goal',['Stay fit','Build muscle','Lose fat'])}${pick('fd','Food',['Vegetarian','Eggs and vegetarian','Non-vegetarian'])}</div><p><button class="pri" onclick="diet()">Make diet plan</button></p><div id="dp"></div>`}};
+function render(){$('nav').innerHTML=Object.keys(views).map(k=>`<button class="${k===tab?'on':''}" onclick="tab='${k}';render()">${k}</button>`).join('');$('view').innerHTML=views[tab]();if(tab==='Workout'){$('lv').onchange=workout;workout()}}
+function addMember(){const name=$('mn').value.trim(),phone=$('mp').value.trim(),fee=+$('mf').value,due=$('md').value;if(!name||phone.replace(/\D/g,'').length<10||!(fee>0)||!due){alertMsg('Enter name, 10-digit mobile, fee and due date.');return}data.members.push({id:Date.now(),name,phone,fee,due});save();render()}
+function alertMsg(t){$('view').querySelector('h2').insertAdjacentHTML('afterend',`<p class="row due">${t}</p>`)}
+function paid(id){const m=data.members.find(x=>x.id===id);m.due=addMonths(m.due,1);m.paid=today();save();render()}
+function addGear(){const name=$('gn').value.trim(),due=$('gd').value,every=Math.round(+$('gm').value);if(!name||!due||!(every>0)){alertMsg('Enter equipment, date and months.');return}data.gear.push({id:Date.now(),name,due,every,note:$('gt').value});save();render()}
+function serviced(id){const g=data.gear.find(x=>x.id===id);g.done=today();g.due=addMonths(g.done,g.every);save();render()}
+function del(k,id,b){if(b.textContent!=='Tap again to delete'){b.textContent='Tap again to delete';return}data[k]=data[k].filter(x=>x.id!==id);save();render()}
+function prepare(){const t=$('msg').value;$('send').innerHTML=data.members.length?data.members.map(m=>`<p><a class="btn" target="_blank" rel="noopener" href="${wa(m.phone,t)}">Send to ${esc(m.name)}</a></p>`).join(''):'<p>Add members in the Fees tab first.</p>'}
+function workout(){const level=$('lv').value,s={Beginner:'2–3 sets of 12',Intermediate:'3–4 sets of 8–12',Advanced:'4–5 sets of 6–12'}[level];
+const p=[['Monday','Chest and triceps','Bench press, incline dumbbell press, pec fly, triceps pushdown'],['Tuesday','Back and biceps','Lat pulldown, seated row, dumbbell row, biceps curl'],['Wednesday','Legs','Squat or leg press, lunges, leg curl, calf raise'],['Thursday','Shoulders and core','Shoulder press, lateral raise, rear delt fly, plank'],['Friday','Full body','Light deadlift, push-ups, goblet squat, cable row'],['Saturday','Cardio and core','25–30 min cycling or brisk walk, crunches, leg raises']];
+const c=(x,y,r=5)=>`<circle cx="${x}" cy="${y}" r="${r}"/>`,l=d=>`<path d="${d}"/>`;
+const art=[['Bench press',c(25,43)+l('M31 46H62L74 38L80 62M20 53H65M28 53V64M58 53V64M42 45V20M22 20H64M24 13V27M62 13V27')],
+['Lat pulldown',c(50,27)+l('M50 33V50H66V65M50 39L36 28L32 13M50 39L64 28L68 13M24 13H76M50 2V13M38 54H56M47 54V65')],
+['Squat',c(50,14)+l('M50 20L44 40L60 46L55 64M44 40L32 47L37 64M49 24L38 27M49 24L62 27M22 24H78M24 16V32M76 16V32')],
+['Shoulder press',c(50,24)+l('M50 30V46L40 66M50 46L60 66M50 34L36 28V12M50 34L64 28V12M24 12H76M26 5V19M74 5V19')],
+['Push-up',c(22,32)+l('M28 37L60 48L86 62M33 39L30 51L33 62M12 64H92')],
+['Cycling',c(24,52,12)+c(76,52,12)+c(56,12)+l('M24 52L42 36H66L76 52M42 36L52 52H24M52 52L66 36M52 18L42 34L58 42L52 52M51 21L68 33')]];
+$('wk').innerHTML=p.map((d,i)=>`<div class="row">${d[0]}: <b>${d[1]}</b><br><svg viewBox="0 0 100 70" role="img" aria-label="${art[i][0]}" style="width:180px;max-width:100%;fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round;stroke-linejoin:round">${art[i][1]}</svg><br>Shown: ${art[i][0]}<br>${d[2]}<br>${s}</div>`).join('')+'<p>Warm up first, rest Sunday, and have a trainer check your form. Stop if you feel pain.</p>'}
+function diet(){const w=+$('w').value,h=+$('h').value,a=+$('a').value,out=$('dp');
+if(!(w>=30&&w<=250&&h>=120&&h<=230&&a>=10&&a<=90)){out.innerHTML='<p>Enter a valid weight, height and age.</p>';return}
+if(a<18){out.innerHTML='<p>For members under 18, please get a plan from a doctor or dietitian.</p>';return}
+const bmi=w/(h/100)**2;let g=$('gl').value,note='';
+if(bmi<18.5&&g==='Lose fat'){g='Stay fit';note='BMI is low, so fat loss is not advised. Please see a doctor. '}
+const base=10*w+6.25*h-5*a+($('sx').value==='Male'?5:-161);
+const tdee=base*1.5,cal=Math.round((g==='Lose fat'?Math.max(tdee-400,base):g==='Build muscle'?tdee+300:tdee)/50)*50;
+const f=$('fd').value,pro=f==='Vegetarian'?'paneer, tofu or soya':f==='Non-vegetarian'?'chicken or fish':'eggs or paneer';
+out.innerHTML=`<p>${note}BMI ${bmi.toFixed(1)}. About <b>${cal} kcal</b> a day, with ${Math.round(w*(g==='Build muscle'?1.6:1.2))} g protein.</p>`+[['Breakfast','Poha, upma or oats, with milk or curd and a fruit'],['Mid-morning','Fruit and a handful of peanuts'],['Lunch',`Roti or rice, dal, ${pro}, sabzi, salad`],['Before workout','Banana and water'],['Dinner',`Roti or millet bhakri, ${pro}, vegetables, curd`]].map(x=>`<div class="row">${x[0]}: ${x[1]}</div>`).join('')+'<p>Adjust portions to reach the targets. This is a general guide. Anyone with diabetes, kidney or heart disease, pregnancy or other conditions should ask a doctor first.</p>'}
+function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='gym-backup-'+today()+'.json';a.click()}
+async function restore(f){try{const d=JSON.parse(await f.text());if(!Array.isArray(d.members)||!Array.isArray(d.gear))throw 0;d.members.concat(d.gear).forEach(x=>{x.id=Number(x.id);x.due=String(x.due).replace(/[^0-9-]/g,'');if(x.paid)x.paid=esc(x.paid);if(x.done)x.done=esc(x.done)});data=d;save();render()}catch(e){alertMsg('That file is not a gym backup.')}}
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
